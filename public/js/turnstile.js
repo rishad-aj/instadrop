@@ -99,70 +99,90 @@
     return inflight;
   }
 
-  function showModal(sitekey, apiOrigin) {
+  function mountInlinePanel(panel) {
+    var old = document.querySelector('[data-id-turnstile-inline="1"]');
+    if (old) {
+      try { old.remove(); } catch (e) {}
+    }
+    var cardBody = document.querySelector('.download-card .card-body') ||
+      document.querySelector('.widget-card .card-body') ||
+      document.querySelector('#downloader');
+    var errorEl = document.getElementById('errorEl');
+    if (cardBody) {
+      if (errorEl && errorEl.parentNode === cardBody) {
+        cardBody.insertBefore(panel, errorEl);
+      } else {
+        cardBody.appendChild(panel);
+      }
+    } else {
+      (document.body || document.documentElement).appendChild(panel);
+    }
+    try {
+      if (typeof panel.scrollIntoView === 'function') {
+        panel.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+      }
+    } catch (e) {}
+  }
+
+  function showInlineVerification(sitekey, apiOrigin) {
     if (activeChallenge) return activeChallenge;
     window.__idTurnstileModalOpen = true;
 
     activeChallenge = new Promise(function (resolve, reject) {
       var isDark = document.documentElement.getAttribute('data-theme') === 'dark';
-      var mutedColor = isDark ? '#bababa' : '#585757';
 
-      var overlay = document.createElement('div');
-      overlay.setAttribute('data-id-turnstile-modal', '1');
-      overlay.setAttribute('style', 'position:fixed;inset:0;background:rgba(2,6,23,.82);backdrop-filter:blur(4px);-webkit-backdrop-filter:blur(4px);display:flex;align-items:center;justify-content:center;padding:16px;z-index:2147483647;font-family:Inter,system-ui,-apple-system,sans-serif;');
+      // Temporarily pause the loading spinner while verification is displayed on the page
+      var spinner = document.getElementById('spinnerCtn');
+      var spinnerWasVisible = Boolean(spinner && !spinner.classList.contains('hidden'));
+      if (spinnerWasVisible) spinner.classList.add('hidden');
 
-      var card = document.createElement('div');
-      card.setAttribute('style', isDark
-        ? 'position:relative;background:#161616;color:#e8e8e8;border:1px solid #343434;border-radius:16px;padding:28px 30px;width:100%;max-width:420px;text-align:center;box-shadow:0 24px 60px rgba(0,0,0,.55);'
-        : 'position:relative;background:#ffffff;color:#1c1c1c;border:1px solid #e2e2e2;border-radius:16px;padding:28px 30px;width:100%;max-width:420px;text-align:center;box-shadow:0 24px 60px rgba(0,0,0,.22);'
-      );
+      var panel = document.createElement('div');
+      panel.className = 'turnstile-inline';
+      panel.setAttribute('data-id-turnstile-inline', '1');
+      panel.setAttribute('role', 'region');
+      panel.setAttribute('aria-label', 'Human verification');
 
       var closeBtn = document.createElement('button');
       closeBtn.type = 'button';
+      closeBtn.className = 'turnstile-inline-close';
       closeBtn.setAttribute('aria-label', 'Cancel verification');
       closeBtn.textContent = '\u00d7';
-      closeBtn.setAttribute('style', 'position:absolute;top:12px;right:14px;width:30px;height:30px;border:0;border-radius:8px;background:transparent;color:' + mutedColor + ';font-size:22px;line-height:1;cursor:pointer;display:flex;align-items:center;justify-content:center;');
 
       var h = document.createElement('div');
+      h.className = 'turnstile-inline-title';
       h.textContent = 'Verify you are human';
-      h.setAttribute('style', 'font-size:18px;font-weight:700;margin-bottom:8px;letter-spacing:-0.01em;');
 
       var p = document.createElement('div');
-      p.textContent = 'You have made several requests. Complete the check below to continue.';
-      p.setAttribute('style', 'font-size:13.5px;color:' + mutedColor + ';margin-bottom:20px;line-height:1.5;');
+      p.className = 'turnstile-inline-msg';
+      p.textContent = 'Complete the check below to continue your download.';
 
       var slot = document.createElement('div');
-      slot.setAttribute('style', 'display:flex;align-items:center;justify-content:center;min-height:68px;');
+      slot.className = 'turnstile-inline-slot';
       slot.textContent = 'Loading verification...';
 
       var actions = document.createElement('div');
-      actions.setAttribute('style', 'display:none;align-items:center;justify-content:center;gap:10px;margin-top:16px;');
+      actions.className = 'turnstile-inline-actions hidden';
 
       var retryBtn = document.createElement('button');
       retryBtn.type = 'button';
+      retryBtn.className = 'btn btn-primary btn-sm btn-rounded';
       retryBtn.textContent = 'Try again';
-      retryBtn.setAttribute('style', 'padding:9px 18px;border-radius:999px;border:0;background:#0072f5;color:#fff;font-size:13.5px;font-weight:600;cursor:pointer;');
 
       var cancelBtn = document.createElement('button');
       cancelBtn.type = 'button';
+      cancelBtn.className = 'btn btn-outline btn-sm btn-rounded';
       cancelBtn.textContent = 'Cancel';
-      cancelBtn.setAttribute('style', isDark
-        ? 'padding:9px 18px;border-radius:999px;border:1px solid #343434;background:transparent;color:#e8e8e8;font-size:13.5px;font-weight:600;cursor:pointer;'
-        : 'padding:9px 18px;border-radius:999px;border:1px solid #e2e2e2;background:transparent;color:#1c1c1c;font-size:13.5px;font-weight:600;cursor:pointer;'
-      );
 
       actions.appendChild(retryBtn);
       actions.appendChild(cancelBtn);
 
-      card.appendChild(closeBtn);
-      card.appendChild(h);
-      card.appendChild(p);
-      card.appendChild(slot);
-      card.appendChild(actions);
-      overlay.appendChild(card);
+      panel.appendChild(closeBtn);
+      panel.appendChild(h);
+      panel.appendChild(p);
+      panel.appendChild(slot);
+      panel.appendChild(actions);
 
-      var mountTarget = document.body || document.documentElement;
-      mountTarget.appendChild(overlay);
+      mountInlinePanel(panel);
 
       var widgetId = null;
       var closed = false;
@@ -175,37 +195,40 @@
         }
       }
 
-      function cleanup() {
+      function cleanup(restoreSpinner) {
         if (closed) return;
         closed = true;
         window.__idTurnstileModalOpen = false;
         activeChallenge = null;
         removeWidget();
-        try { overlay.remove(); } catch (e) {}
+        try { panel.remove(); } catch (e) {}
+        if (restoreSpinner && spinnerWasVisible && spinner) {
+          spinner.classList.remove('hidden');
+        }
       }
 
-      function cancelModal() {
-        cleanup();
+      function cancelVerification() {
+        cleanup(false);
         reject(new Error('Verification was cancelled.'));
       }
 
-      closeBtn.onclick = cancelModal;
-      cancelBtn.onclick = cancelModal;
+      closeBtn.onclick = cancelVerification;
+      cancelBtn.onclick = cancelVerification;
 
       function showFailure(msg) {
         if (closed) return;
         submitting = false;
         p.textContent = msg;
-        p.style.color = '#f31260';
-        actions.style.display = 'flex';
+        p.classList.add('is-error');
+        actions.classList.remove('hidden');
       }
 
       function renderWidget() {
         if (closed) return;
         submitting = false;
-        actions.style.display = 'none';
-        p.style.color = mutedColor;
-        p.textContent = 'You have made several requests. Complete the check below to continue.';
+        actions.classList.add('hidden');
+        p.classList.remove('is-error');
+        p.textContent = 'Complete the check below to continue your download.';
         removeWidget();
         slot.textContent = '';
 
@@ -218,8 +241,8 @@
             callback: function (token) {
               if (closed || submitting) return;
               submitting = true;
-              actions.style.display = 'none';
-              p.style.color = mutedColor;
+              actions.classList.add('hidden');
+              p.classList.remove('is-error');
               p.textContent = 'Verifying...';
               origFetch.call(window, apiOrigin + '/__turnstile', {
                 method: 'POST',
@@ -233,7 +256,7 @@
                   if (closed) return;
                   if (d && d.success && d.pass) {
                     savePass(d.pass);
-                    cleanup();
+                    cleanup(true);
                     resolve(d.pass);
                   } else {
                     removeWidget();
@@ -267,8 +290,8 @@
 
       retryBtn.onclick = function () {
         if (closed) return;
-        actions.style.display = 'none';
-        p.style.color = mutedColor;
+        actions.classList.add('hidden');
+        p.classList.remove('is-error');
         p.textContent = 'Loading verification...';
         slot.textContent = 'Loading verification...';
         loadTurnstile().then(renderWidget).catch(function () {
@@ -296,7 +319,7 @@
     var sitekey = body && body.sitekey;
     if (!sitekey) return Promise.reject(new Error('Missing Turnstile sitekey'));
     clearPass();
-    return showModal(sitekey, apiOrigin);
+    return showInlineVerification(sitekey, apiOrigin);
   }
 
   window.__idRunTurnstileChallenge = runChallenge;

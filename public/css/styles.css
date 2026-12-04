@@ -1190,6 +1190,70 @@ html[data-theme="dark"] .theme-dd .i-moon { display: none; }
 @keyframes spin { to { transform: rotate(360deg); } }
 .error { text-align: left; }
 
+/* inline Cloudflare Turnstile verification panel */
+.turnstile-inline {
+  position: relative;
+  margin-top: 6px;
+  padding: 18px 20px;
+  border-radius: .75rem;
+  background-color: rgb(var(--gray-2));
+  border: 1px solid rgb(var(--gray-6));
+  text-align: center;
+}
+.turnstile-inline-close {
+  position: absolute;
+  top: 10px;
+  right: 12px;
+  width: 28px;
+  height: 28px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: rgb(var(--content3));
+  font-size: 20px;
+  line-height: 1;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  transition: background-color .15s ease, color .15s ease;
+}
+.turnstile-inline-close:hover {
+  background-color: rgb(var(--gray-4));
+  color: rgb(var(--content1));
+}
+.turnstile-inline-title {
+  font-size: 15.5px;
+  font-weight: 600;
+  color: rgb(var(--content1));
+  margin-bottom: 4px;
+}
+.turnstile-inline-msg {
+  font-size: 13px;
+  line-height: 1.5;
+  color: rgb(var(--content2));
+  margin-bottom: 14px;
+}
+.turnstile-inline-msg.is-error {
+  color: rgb(var(--error));
+}
+.turnstile-inline-slot {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 66px;
+  font-size: 13px;
+  color: rgb(var(--content3));
+  overflow-x: auto;
+}
+.turnstile-inline-actions {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  margin-top: 12px;
+}
+
 /* full-width section bands */
 .band { position: relative; z-index: 1; padding: 96px 20px; scroll-margin-top: 76px; }
 .band-primary { background-color: rgb(var(--backgroundPrimary)); }
