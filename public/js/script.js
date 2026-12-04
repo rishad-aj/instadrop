@@ -437,15 +437,15 @@ const I18N_DICT = {
 };
 
 const I18N_LANGS = {
-  en: { name: "English", flag: "/images/flags/us.svg" },
-  es: { name: "Español", flag: "/images/flags/es.svg" },
-  pt: { name: "Português", flag: "/images/flags/br.svg" },
-  id: { name: "Bahasa Indonesia", flag: "/images/flags/id.svg" },
-  fr: { name: "Français", flag: "/images/flags/fr.svg" },
-  de: { name: "Deutsch", flag: "/images/flags/de.svg" },
-  tr: { name: "Türkçe", flag: "/images/flags/tr.svg" },
-  ar: { name: "العربية", flag: "/images/flags/ar.svg" },
-  hi: { name: "हिन्दी", flag: "/images/flags/in.svg" }
+  en: { name: "English", flag: "🇺🇸" },
+  es: { name: "Español", flag: "🇪🇸" },
+  pt: { name: "Português", flag: "🇧🇷" },
+  id: { name: "Bahasa Indonesia", flag: "🇮🇩" },
+  fr: { name: "Français", flag: "🇫🇷" },
+  de: { name: "Deutsch", flag: "🇩🇪" },
+  tr: { name: "Türkçe", flag: "🇹🇷" },
+  ar: { name: "العربية", flag: "🇦🇪" },
+  hi: { name: "हिन्दी", flag: "🇮🇳" }
 };
 
 function currentLanguage() {
@@ -520,8 +520,7 @@ function applyLanguage(lang) {
 
   const flagEl = document.getElementById("currentLangFlag");
   if (flagEl && I18N_LANGS[lang]) {
-    flagEl.src = I18N_LANGS[lang].flag;
-    flagEl.alt = I18N_LANGS[lang].name;
+    flagEl.textContent = I18N_LANGS[lang].flag;
   }
 
   // Translate the entire page DOM (headings, badges, buttons, placeholders, stats, features, steps, FAQs, footer, etc.)
