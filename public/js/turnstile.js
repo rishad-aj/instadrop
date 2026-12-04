@@ -43,7 +43,6 @@
     var orig = originOf(u);
     if (!orig || !knownApiOrigins[orig]) return false;
     var p = pathnameOf(u);
-    if (p === '/proxy' || p.indexOf('/proxy/') === 0) return false;
     if (p === '/__turnstile') return false;
     return true;
   }
@@ -128,25 +127,23 @@
     if (activeChallenge) return activeChallenge;
     window.__idTurnstileModalOpen = true;
 
-    activeChallenge = new Promise(function (resolve, reject) {
+    activeChallenge = new Promise(function (resolve) {
       var isDark = document.documentElement.getAttribute('data-theme') === 'dark';
 
-      // Temporarily pause the loading spinner while verification is displayed on the page
+      // Keep loading spinner and results hidden while verification is displayed on the page
       var spinner = document.getElementById('spinnerCtn');
       var spinnerWasVisible = Boolean(spinner && !spinner.classList.contains('hidden'));
       if (spinnerWasVisible) spinner.classList.add('hidden');
+
+      var resultEl = document.getElementById('result');
+      var resultWasVisible = Boolean(resultEl && !resultEl.classList.contains('hidden') && resultEl.children.length > 0);
+      if (resultEl) resultEl.classList.add('hidden');
 
       var panel = document.createElement('div');
       panel.className = 'turnstile-inline';
       panel.setAttribute('data-id-turnstile-inline', '1');
       panel.setAttribute('role', 'region');
       panel.setAttribute('aria-label', 'Human verification');
-
-      var closeBtn = document.createElement('button');
-      closeBtn.type = 'button';
-      closeBtn.className = 'turnstile-inline-close';
-      closeBtn.setAttribute('aria-label', 'Cancel verification');
-      closeBtn.textContent = '\u00d7';
 
       var h = document.createElement('div');
       h.className = 'turnstile-inline-title';
@@ -168,15 +165,8 @@
       retryBtn.className = 'btn btn-primary btn-sm btn-rounded';
       retryBtn.textContent = 'Try again';
 
-      var cancelBtn = document.createElement('button');
-      cancelBtn.type = 'button';
-      cancelBtn.className = 'btn btn-outline btn-sm btn-rounded';
-      cancelBtn.textContent = 'Cancel';
-
       actions.appendChild(retryBtn);
-      actions.appendChild(cancelBtn);
 
-      panel.appendChild(closeBtn);
       panel.appendChild(h);
       panel.appendChild(p);
       panel.appendChild(slot);
@@ -205,15 +195,10 @@
         if (restoreSpinner && spinnerWasVisible && spinner) {
           spinner.classList.remove('hidden');
         }
+        if (resultWasVisible && resultEl && resultEl.children.length > 0) {
+          resultEl.classList.remove('hidden');
+        }
       }
-
-      function cancelVerification() {
-        cleanup(false);
-        reject(new Error('Verification was cancelled.'));
-      }
-
-      closeBtn.onclick = cancelVerification;
-      cancelBtn.onclick = cancelVerification;
 
       function showFailure(msg) {
         if (closed) return;
@@ -348,10 +333,7 @@
             return retryRes;
           });
         });
-      }).catch(function (err) {
-        if (err && err.message === 'Verification was cancelled.') {
-          throw err;
-        }
+      }).catch(function () {
         return res;
       });
     });

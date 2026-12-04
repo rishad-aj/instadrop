@@ -18,7 +18,12 @@ const fetchLike = (...args) => window.fetch(...args);
      - highlight:       { p:true, type:"highlight", username, highlight_title,
                           highlight_cover, count, items:[{image, video, caption, ...}] }
      - errors:          HTTP 404 with { error: "message" }   */
-const MY_API = "https://instadrop.rishu-rishad2019.workers.dev/?url=";
+const WORKER_ORIGIN = "https://instadrop.rishu-rishad2019.workers.dev";
+const MY_API = WORKER_ORIGIN + "/?url=";
+
+function isWorkerUrl(u) {
+  return typeof u === "string" && u.indexOf(WORKER_ORIGIN) === 0;
+}
 
 function cleanUrl(u) { return String(u || "").replace(/\\\//g, "/").replace(/&amp;/g, "&"); }
 
@@ -480,15 +485,15 @@ const I18N_DICT = {
 };
 
 const I18N_LANGS = {
-  en: { name: "English", flag: "🇺🇸" },
-  es: { name: "Español", flag: "🇪🇸" },
-  pt: { name: "Português", flag: "🇧🇷" },
-  id: { name: "Bahasa Indonesia", flag: "🇮🇩" },
-  fr: { name: "Français", flag: "🇫🇷" },
-  de: { name: "Deutsch", flag: "🇩🇪" },
-  tr: { name: "Türkçe", flag: "🇹🇷" },
-  ar: { name: "العربية", flag: "🇦🇪" },
-  hi: { name: "हिन्दी", flag: "🇮🇳" }
+  en: { name: "English", flag: "/images/flags/us.svg" },
+  es: { name: "Español", flag: "/images/flags/es.svg" },
+  pt: { name: "Português", flag: "/images/flags/br.svg" },
+  id: { name: "Bahasa Indonesia", flag: "/images/flags/id.svg" },
+  fr: { name: "Français", flag: "/images/flags/fr.svg" },
+  de: { name: "Deutsch", flag: "/images/flags/de.svg" },
+  tr: { name: "Türkçe", flag: "/images/flags/tr.svg" },
+  ar: { name: "العربية", flag: "/images/flags/ar.svg" },
+  hi: { name: "हिन्दी", flag: "/images/flags/in.svg" }
 };
 
 function currentLanguage() {
@@ -563,7 +568,11 @@ function applyLanguage(lang) {
 
   const flagEl = document.getElementById("currentLangFlag");
   if (flagEl && I18N_LANGS[lang]) {
-    flagEl.textContent = I18N_LANGS[lang].flag;
+    if (flagEl.tagName === "IMG") {
+      flagEl.src = I18N_LANGS[lang].flag;
+    } else {
+      flagEl.innerHTML = '<img class="lang-flag" src="' + I18N_LANGS[lang].flag + '" alt="" width="18" height="18">';
+    }
   }
 
   // Translate the entire page DOM (headings, badges, buttons, placeholders, stats, features, steps, FAQs, footer, etc.)
@@ -868,7 +877,7 @@ async function fetchBlob(url, tries = 2) {
   let lastErr;
   for (let i = 0; i < tries; i++) {
     try {
-      const res = await withTimeout(fetchLike(url), 60000, "The media host is busy right now.");
+      const res = await withApiTimeout(fetchLike(url), 60000, "The media host is busy right now.");
       if (!res.ok) throw new Error("Download failed (HTTP " + res.status + ").");
       return await res.blob();
     } catch (e) {
@@ -876,13 +885,15 @@ async function fetchBlob(url, tries = 2) {
     }
     if (i < tries - 1) await sleep(2500);
   }
-  for (const proxy of MEDIA_PROXIES) {
-    try {
-      const res = await withTimeout(fetchLike(proxy.build(url)), 45000, proxy.name + " timed out.");
-      if (!res.ok) continue;
-      const b = await res.blob();
-      if (b && b.size > 0) return b;
-    } catch (e) { lastErr = e; }
+  if (!isWorkerUrl(url)) {
+    for (const proxy of MEDIA_PROXIES) {
+      try {
+        const res = await withApiTimeout(fetchLike(proxy.build(url)), 45000, proxy.name + " timed out.");
+        if (!res.ok) continue;
+        const b = await res.blob();
+        if (b && b.size > 0) return b;
+      } catch (e) { lastErr = e; }
+    }
   }
   throw lastErr;
 }
@@ -1182,9 +1193,10 @@ const PIC_PROXIES = [
 ];
 
 async function fetchProfilePicBytes(url) {
-  for (const proxy of PIC_PROXIES) {
+  const proxies = isWorkerUrl(url) ? [PIC_PROXIES[0]] : PIC_PROXIES;
+  for (const proxy of proxies) {
     try {
-      const res = await withTimeout(fetchLike(proxy.build(url)), 20000, proxy.name + " timed out.");
+      const res = await withApiTimeout(fetchLike(proxy.build(url)), 20000, proxy.name + " timed out.");
       if (!res.ok) continue;
       const b = await res.blob();
       if (!b || b.size < 512) continue;
@@ -1196,6 +1208,18 @@ async function fetchProfilePicBytes(url) {
 }
 
 async function renderItems(data, opts, input) {
+  // If any media URL goes through the Worker /proxy endpoint, fetch the first item
+  // before revealing #result so any Cloudflare Turnstile check finishes first.
+  const prefetched = new Map();
+  const firstWorkerItem = data.items.find((it) => isWorkerUrl(it.url) || isWorkerUrl(it.thumb));
+  if (firstWorkerItem) {
+    const firstUrl = isWorkerUrl(firstWorkerItem.url) ? firstWorkerItem.url : firstWorkerItem.thumb;
+    try {
+      const b = await fetchBlob(firstUrl);
+      prefetched.set(firstUrl, b);
+    } catch (e) { /* fall through; item card will still handle fallback */ }
+  }
+
   const who = document.createElement("span");
   who.className = "who";
   const baseLabel = opts.label || (data.items.length > 1 ? data.items.length + " " + t("media items") : t("1 media item"));
@@ -1211,7 +1235,6 @@ async function renderItems(data, opts, input) {
   metaEl.querySelector(".row").appendChild(open);
   addMetaExtra(metaEl, data);
   const card = wrapResult(metaEl);
-  resultCtn.appendChild(card);
 
   data.items.forEach((item, i) => {
     const box = document.createElement("div");
@@ -1286,11 +1309,20 @@ async function renderItems(data, opts, input) {
     media.addEventListener(isVideo ? "loadeddata" : "load", dropHint, { once: true });
 
     if (isVideo && item.thumb) {
-      fetchBlob(item.thumb, 1).then((b) => { media.poster = URL.createObjectURL(b); dropHint(); }).catch(() => {});
+      const thumbPromise = prefetched.has(item.thumb)
+        ? Promise.resolve(prefetched.get(item.thumb))
+        : fetchBlob(item.thumb, 1);
+      thumbPromise.then((b) => { media.poster = URL.createObjectURL(b); dropHint(); }).catch(() => {});
     }
-    media.src = item.url;
+    if (!isWorkerUrl(item.url)) {
+      media.src = item.url;
+    }
 
-    fetchBlob(item.url).then(async (blob) => {
+    const blobPromise = prefetched.has(item.url)
+      ? Promise.resolve(prefetched.get(item.url))
+      : fetchBlob(item.url);
+
+    blobPromise.then(async (blob) => {
       const mb = (blob.size / 1048576).toFixed(1);
       const bytes = isVideo ? new Uint8Array(await blob.arrayBuffer()) : null;
       media.src = URL.createObjectURL(blob);
@@ -1322,6 +1354,9 @@ async function renderItems(data, opts, input) {
         };
       }
     }).catch(() => {
+      if (isWorkerUrl(item.url)) {
+        media.src = item.url;
+      }
       const note = document.createElement("div");
       note.className = "frame-hint";
       note.textContent = t("Preview shown above. Media host is busy — use the Download button.");
@@ -1332,6 +1367,9 @@ async function renderItems(data, opts, input) {
       }
     });
   });
+
+  resultCtn.appendChild(card);
+  resultCtn.classList.remove("hidden");
   addHistory({ kind: opts.historyKind || "post", label: opts.historyLabel, input });
 }
 
@@ -1339,6 +1377,12 @@ async function renderDp(username, input) {
   const profile = await fetchProfile(username);
   const pic = (Array.isArray(profile.image) && profile.image[0]) || profile.profile_pic_url_hd || profile.profile_pic_url;
   if (!pic) throw new Error("Couldn't find a profile picture for @" + username + ".");
+
+  // Fetch profile image bytes before showing #result so any Worker /proxy verification finishes first.
+  let blob = null;
+  let blobUrl = null;
+  blob = await fetchProfilePicBytes(pic);
+  if (blob) blobUrl = URL.createObjectURL(blob);
 
   const who = document.createElement("span");
   who.className = "who";
@@ -1352,7 +1396,6 @@ async function renderDp(username, input) {
   const metaEl = metaBar(who);
   metaEl.querySelector(".row").appendChild(open);
   const card = wrapResult(metaEl);
-  resultCtn.appendChild(card);
 
   const details = document.createElement("div");
   details.className = "profile-info";
@@ -1389,10 +1432,6 @@ async function renderDp(username, input) {
   box.className = "item";
   const frame = document.createElement("div");
   frame.className = "media-frame dp-avatar";
-  const hint = document.createElement("div");
-  hint.className = "frame-hint";
-  hint.innerHTML = '<div class="spinner"></div><span>' + t("Fetching profile…") + '</span>';
-  frame.appendChild(hint);
   box.appendChild(frame);
   const row = document.createElement("div");
   row.className = "dl-row";
@@ -1404,12 +1443,6 @@ async function renderDp(username, input) {
   box.appendChild(row);
   card.appendChild(box);
 
-  let blob = null;
-  let blobUrl = null;
-  blob = await fetchProfilePicBytes(pic);
-  if (blob) blobUrl = URL.createObjectURL(blob);
-
-  frame.innerHTML = "";
   const im = document.createElement("img");
   im.src = blobUrl || pic;
   im.alt = "@" + username + " profile picture";
@@ -1418,6 +1451,9 @@ async function renderDp(username, input) {
   badge.className = "media-badge";
   badge.textContent = "…";
   frame.appendChild(badge);
+
+  resultCtn.appendChild(card);
+  resultCtn.classList.remove("hidden");
 
   let nw = "?", nh = "?";
   let dims = null;
@@ -1467,7 +1503,6 @@ downloadBtn.addEventListener("click", async () => {
     : "Looking up @" + parsed.username + "…";
   setBusy(true, busyText);
   try {
-    resultCtn.classList.remove("hidden");
     if (parsed.kind === "post") {
       const data = await fetchMedia(input);
       await renderItems(data, {
