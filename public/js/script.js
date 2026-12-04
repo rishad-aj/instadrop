@@ -3,8 +3,8 @@
    Standalone application logic.
    ============================================================ */
 
-/* Network helper: plain browser fetch. */
-const fetchLike = window.fetch.bind(window);
+/* Network helper: always delegate to live window.fetch (wrapped by turnstile.js). */
+const fetchLike = (...args) => window.fetch(...args);
 
 /* ---------- single API (your Cloudflare Worker) ----------
    Handles: reels, posts, carousels, stories, highlights, profile pics.
@@ -22,15 +22,58 @@ const MY_API = "https://instadrop.rishu-rishad2019.workers.dev/?url=";
 
 function cleanUrl(u) { return String(u || "").replace(/\\\//g, "/").replace(/&amp;/g, "&"); }
 
-async function myApi(url) {
+function ensureTurnstileScript() {
+  if (typeof window.__idRunTurnstileChallenge === "function") return Promise.resolve();
+  return new Promise((resolve, reject) => {
+    const s = document.createElement("script");
+    s.src = "/js/turnstile.js";
+    s.onload = () => resolve();
+    s.onerror = () => reject(new Error("Could not load verification script."));
+    (document.head || document.documentElement).appendChild(s);
+  });
+}
+
+function withApiTimeout(promise, ms, msg) {
+  return new Promise((resolve, reject) => {
+    let settled = false;
+    let elapsed = 0;
+    const step = 1000;
+    const timer = setInterval(() => {
+      if (settled) { clearInterval(timer); return; }
+      if (window.__idTurnstileModalOpen) return; // pause timeout while user completes Cloudflare verification
+      elapsed += step;
+      if (elapsed >= ms) {
+        settled = true;
+        clearInterval(timer);
+        reject(new Error(msg || "The download service timed out."));
+      }
+    }, step);
+    promise.then(
+      (v) => { if (!settled) { settled = true; clearInterval(timer); resolve(v); } },
+      (e) => { if (!settled) { settled = true; clearInterval(timer); reject(e); } }
+    );
+  });
+}
+
+async function myApi(url, _retried) {
   let res;
   try {
-    res = await withTimeout(fetchLike(MY_API + encodeURIComponent(url)), 60000, "The download service timed out.");
+    res = await withApiTimeout(fetchLike(MY_API + encodeURIComponent(url)), 60000, "The download service timed out.");
   } catch (e) {
     throw new Error(e && e.message ? e.message : "The download service is unreachable.");
   }
   let j = null;
   try { j = await res.json(); } catch (e) {}
+  if (j && typeof j === "object" && j.error === "verification_required") {
+    if (!_retried) {
+      await ensureTurnstileScript();
+      if (typeof window.__idRunTurnstileChallenge === "function") {
+        await window.__idRunTurnstileChallenge(j, MY_API);
+        return myApi(url, true);
+      }
+    }
+    throw new Error("Please complete the Cloudflare verification and try again.");
+  }
   if (j && typeof j === "object" && j.error) throw new Error(j.error);
   if (!res.ok) throw new Error("The download service returned HTTP " + res.status + ".");
   if (!j || typeof j !== "object") throw new Error("The download service returned an empty response.");
