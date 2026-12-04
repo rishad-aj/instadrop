@@ -53,15 +53,6 @@
       var start = Date.now();
       function check() {
         if (window.turnstile && typeof window.turnstile.render === 'function') {
-          if (typeof window.turnstile.ready === 'function') {
-            try {
-              window.turnstile.ready(function () { resolve(); });
-              return;
-            } catch (e) {
-              resolve();
-              return;
-            }
-          }
           resolve();
           return;
         }
@@ -69,7 +60,7 @@
           reject(new Error('turnstile api timeout'));
           return;
         }
-        setTimeout(check, 30);
+        setTimeout(check, 40);
       }
       check();
     });
@@ -77,7 +68,7 @@
 
   function loadTurnstile() {
     if (window.turnstile && typeof window.turnstile.render === 'function') {
-      return waitForTurnstileApi(5000);
+      return Promise.resolve();
     }
     if (inflight) return inflight;
     inflight = new Promise(function (resolve, reject) {
@@ -114,117 +105,183 @@
 
     activeChallenge = new Promise(function (resolve, reject) {
       var isDark = document.documentElement.getAttribute('data-theme') === 'dark';
+      var mutedColor = isDark ? '#bababa' : '#585757';
+
       var overlay = document.createElement('div');
       overlay.setAttribute('data-id-turnstile-modal', '1');
       overlay.setAttribute('style', 'position:fixed;inset:0;background:rgba(2,6,23,.82);backdrop-filter:blur(4px);-webkit-backdrop-filter:blur(4px);display:flex;align-items:center;justify-content:center;padding:16px;z-index:2147483647;font-family:Inter,system-ui,-apple-system,sans-serif;');
 
       var card = document.createElement('div');
       card.setAttribute('style', isDark
-        ? 'background:#161616;color:#e8e8e8;border:1px solid #343434;border-radius:16px;padding:28px 30px;width:100%;max-width:420px;text-align:center;box-shadow:0 24px 60px rgba(0,0,0,.55);'
-        : 'background:#ffffff;color:#1c1c1c;border:1px solid #e2e2e2;border-radius:16px;padding:28px 30px;width:100%;max-width:420px;text-align:center;box-shadow:0 24px 60px rgba(0,0,0,.22);'
+        ? 'position:relative;background:#161616;color:#e8e8e8;border:1px solid #343434;border-radius:16px;padding:28px 30px;width:100%;max-width:420px;text-align:center;box-shadow:0 24px 60px rgba(0,0,0,.55);'
+        : 'position:relative;background:#ffffff;color:#1c1c1c;border:1px solid #e2e2e2;border-radius:16px;padding:28px 30px;width:100%;max-width:420px;text-align:center;box-shadow:0 24px 60px rgba(0,0,0,.22);'
       );
+
+      var closeBtn = document.createElement('button');
+      closeBtn.type = 'button';
+      closeBtn.setAttribute('aria-label', 'Cancel verification');
+      closeBtn.textContent = '\u00d7';
+      closeBtn.setAttribute('style', 'position:absolute;top:12px;right:14px;width:30px;height:30px;border:0;border-radius:8px;background:transparent;color:' + mutedColor + ';font-size:22px;line-height:1;cursor:pointer;display:flex;align-items:center;justify-content:center;');
 
       var h = document.createElement('div');
       h.textContent = 'Verify you are human';
       h.setAttribute('style', 'font-size:18px;font-weight:700;margin-bottom:8px;letter-spacing:-0.01em;');
 
       var p = document.createElement('div');
-      p.textContent = 'You have made several requests. Complete the Cloudflare check below to continue.';
-      p.setAttribute('style', isDark
-        ? 'font-size:13.5px;color:#bababa;margin-bottom:20px;line-height:1.5;'
-        : 'font-size:13.5px;color:#585757;margin-bottom:20px;line-height:1.5;'
-      );
+      p.textContent = 'You have made several requests. Complete the check below to continue.';
+      p.setAttribute('style', 'font-size:13.5px;color:' + mutedColor + ';margin-bottom:20px;line-height:1.5;');
 
       var slot = document.createElement('div');
       slot.setAttribute('style', 'display:flex;align-items:center;justify-content:center;min-height:68px;');
       slot.textContent = 'Loading verification...';
 
+      var actions = document.createElement('div');
+      actions.setAttribute('style', 'display:none;align-items:center;justify-content:center;gap:10px;margin-top:16px;');
+
+      var retryBtn = document.createElement('button');
+      retryBtn.type = 'button';
+      retryBtn.textContent = 'Try again';
+      retryBtn.setAttribute('style', 'padding:9px 18px;border-radius:999px;border:0;background:#0072f5;color:#fff;font-size:13.5px;font-weight:600;cursor:pointer;');
+
+      var cancelBtn = document.createElement('button');
+      cancelBtn.type = 'button';
+      cancelBtn.textContent = 'Cancel';
+      cancelBtn.setAttribute('style', isDark
+        ? 'padding:9px 18px;border-radius:999px;border:1px solid #343434;background:transparent;color:#e8e8e8;font-size:13.5px;font-weight:600;cursor:pointer;'
+        : 'padding:9px 18px;border-radius:999px;border:1px solid #e2e2e2;background:transparent;color:#1c1c1c;font-size:13.5px;font-weight:600;cursor:pointer;'
+      );
+
+      actions.appendChild(retryBtn);
+      actions.appendChild(cancelBtn);
+
+      card.appendChild(closeBtn);
       card.appendChild(h);
       card.appendChild(p);
       card.appendChild(slot);
+      card.appendChild(actions);
       overlay.appendChild(card);
 
       var mountTarget = document.body || document.documentElement;
       mountTarget.appendChild(overlay);
 
       var widgetId = null;
+      var closed = false;
+      var submitting = false;
+
+      function removeWidget() {
+        if (widgetId !== null && window.turnstile) {
+          try { window.turnstile.remove(widgetId); } catch (e) {}
+          widgetId = null;
+        }
+      }
 
       function cleanup() {
+        if (closed) return;
+        closed = true;
         window.__idTurnstileModalOpen = false;
         activeChallenge = null;
-        try { if (widgetId !== null && window.turnstile) window.turnstile.remove(widgetId); } catch (e) {}
+        removeWidget();
         try { overlay.remove(); } catch (e) {}
       }
 
-      function fail(msg) {
+      function cancelModal() {
+        cleanup();
+        reject(new Error('Verification was cancelled.'));
+      }
+
+      closeBtn.onclick = cancelModal;
+      cancelBtn.onclick = cancelModal;
+
+      function showFailure(msg) {
+        if (closed) return;
+        submitting = false;
         p.textContent = msg;
         p.style.color = '#f31260';
-        try {
-          if (widgetId !== null && window.turnstile) window.turnstile.reset(widgetId);
-          else if (window.turnstile) window.turnstile.reset();
-        } catch (e) {}
+        actions.style.display = 'flex';
       }
 
       function renderWidget() {
+        if (closed) return;
+        submitting = false;
+        actions.style.display = 'none';
+        p.style.color = mutedColor;
+        p.textContent = 'You have made several requests. Complete the check below to continue.';
+        removeWidget();
         slot.textContent = '';
+
         try {
           widgetId = window.turnstile.render(slot, {
             sitekey: sitekey,
             theme: isDark ? 'dark' : 'light',
+            retry: 'never',
+            'refresh-expired': 'manual',
             callback: function (token) {
-              p.style.color = isDark ? '#bababa' : '#585757';
+              if (closed || submitting) return;
+              submitting = true;
+              actions.style.display = 'none';
+              p.style.color = mutedColor;
               p.textContent = 'Verifying...';
               origFetch.call(window, apiOrigin + '/__turnstile', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({ token: token })
               })
-                .then(function (res) { return res.json(); })
+                .then(function (res) {
+                  return res.json().catch(function () { return null; });
+                })
                 .then(function (d) {
+                  if (closed) return;
                   if (d && d.success && d.pass) {
                     savePass(d.pass);
                     cleanup();
                     resolve(d.pass);
                   } else {
-                    fail('Verification failed. Please try again.');
+                    removeWidget();
+                    showFailure((d && d.message) || 'Verification failed. Click Try again.');
                   }
                 })
-                .catch(function () { fail('Verification failed. Please try again.'); });
+                .catch(function () {
+                  if (closed) return;
+                  removeWidget();
+                  showFailure('Could not reach the verification server. Click Try again.');
+                });
             },
             'expired-callback': function () {
-              fail('Verification expired. Please complete the check again.');
+              if (closed) return;
+              showFailure('Verification expired. Click Try again to refresh.');
             },
-            'error-callback': function () {
-              fail('Verification failed. Please try again.');
+            'error-callback': function (code) {
+              if (closed) return;
+              removeWidget();
+              if (String(code) === '110200') {
+                showFailure('Cloudflare verification is not enabled for this domain (' + window.location.hostname + ').');
+              } else {
+                showFailure('Cloudflare verification could not complete' + (code ? ' (code ' + code + ')' : '') + '. Click Try again.');
+              }
             }
           });
         } catch (err) {
-          fail('Could not render verification widget. Please try again.');
+          showFailure('Could not render verification widget. Click Try again.');
         }
       }
+
+      retryBtn.onclick = function () {
+        if (closed) return;
+        actions.style.display = 'none';
+        p.style.color = mutedColor;
+        p.textContent = 'Loading verification...';
+        slot.textContent = 'Loading verification...';
+        loadTurnstile().then(renderWidget).catch(function () {
+          slot.textContent = '';
+          showFailure('Could not load Cloudflare verification. Check your connection or script blocker and click Try again.');
+        });
+      };
 
       loadTurnstile()
         .then(renderWidget)
         .catch(function () {
           slot.textContent = '';
-          p.textContent = 'Could not load Cloudflare verification. Check your connection or ad blocker and retry.';
-          p.style.color = '#f31260';
-          var retryBtn = document.createElement('button');
-          retryBtn.type = 'button';
-          retryBtn.textContent = 'Retry verification';
-          retryBtn.setAttribute('style', 'margin-top:8px;padding:10px 20px;border-radius:999px;border:0;background:#0072f5;color:#fff;font-size:14px;font-weight:600;cursor:pointer;');
-          retryBtn.onclick = function () {
-            p.style.color = isDark ? '#bababa' : '#585757';
-            p.textContent = 'Loading Cloudflare verification...';
-            slot.textContent = 'Loading verification...';
-            loadTurnstile().then(renderWidget).catch(function () {
-              p.textContent = 'Still unable to load Cloudflare verification. Please disable any script blocker for challenges.cloudflare.com and retry.';
-              p.style.color = '#f31260';
-              slot.textContent = '';
-              slot.appendChild(retryBtn);
-            });
-          };
-          slot.appendChild(retryBtn);
+          showFailure('Could not load Cloudflare verification. Check your connection or script blocker and click Try again.');
         });
     });
 
@@ -263,9 +320,17 @@
           var h2 = new Headers(retry.headers || {});
           h2.set('x-ts-pass', newPass);
           retry.headers = h2;
-          return origFetch.call(window, input, retry);
+          return origFetch.call(window, input, retry).then(function (retryRes) {
+            try { retryRes.__idTurnstileRetried = true; } catch (e) {}
+            return retryRes;
+          });
         });
-      }).catch(function () { return res; });
+      }).catch(function (err) {
+        if (err && err.message === 'Verification was cancelled.') {
+          throw err;
+        }
+        return res;
+      });
     });
   };
 })();

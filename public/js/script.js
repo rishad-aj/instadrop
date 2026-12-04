@@ -65,14 +65,14 @@ async function myApi(url, _retried) {
   let j = null;
   try { j = await res.json(); } catch (e) {}
   if (j && typeof j === "object" && j.error === "verification_required") {
-    if (!_retried) {
+    if (!_retried && !res.__idTurnstileRetried) {
       await ensureTurnstileScript();
       if (typeof window.__idRunTurnstileChallenge === "function") {
         await window.__idRunTurnstileChallenge(j, MY_API);
         return myApi(url, true);
       }
     }
-    throw new Error("Please complete the Cloudflare verification and try again.");
+    throw new Error("Verification could not be completed. Please try again.");
   }
   if (j && typeof j === "object" && j.error) throw new Error(j.error);
   if (!res.ok) throw new Error("The download service returned HTTP " + res.status + ".");
