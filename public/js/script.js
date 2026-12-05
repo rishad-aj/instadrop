@@ -776,12 +776,216 @@ if (["reel", "profile", "audio"].includes((location.hash || "").replace(/^#/, ""
   setTimeout(focusDownloader, 100);
 }
 
+/* ---------------- auto-shift feature tab (photo / video / reels / story / highlights / dp) ---------------- */
+
+const FEATURE_META = {
+  photo: {
+    badgeIcon: "#i-image",
+    badgeText: "Original Resolution · Single & Carousels",
+    h1Accent: "Instagram Photo",
+    h1Rest: " Downloader",
+    cardTitle: "Paste your Instagram photo or carousel link below",
+    btnIcon: "#i-download",
+    btnText: "Download Photo",
+    hintHtml: "Supports single Instagram photo posts and multi-photo carousels (<b>instagram.com/p/…</b>) — saves every slide at its original pixel resolution.",
+    placeholder: "https://www.instagram.com/p/example/..."
+  },
+  video: {
+    badgeIcon: "#i-video",
+    badgeText: "HD MP4 · Original quality · No watermark",
+    h1Accent: "Instagram Video",
+    h1Rest: " Downloader",
+    cardTitle: "Paste your Instagram video link below",
+    btnIcon: "#i-download",
+    btnText: "Download Video",
+    hintHtml: "Supports single video posts (<b>instagram.com/p/…</b>), IGTV videos (<b>instagram.com/tv/…</b>), reels and multi-video carousels at original resolution.",
+    placeholder: "https://www.instagram.com/p/example/... or /tv/..."
+  },
+  reels: {
+    badgeIcon: "#i-reel",
+    badgeText: "Full HD Reels · With Audio · No watermark",
+    h1Accent: "Instagram Reels",
+    h1Rest: " Downloader",
+    cardTitle: "Paste your Instagram Reel link below",
+    btnIcon: "#i-download",
+    btnText: "Download Reel",
+    hintHtml: "Works with any public Instagram Reel link (<b>instagram.com/reel/…</b> or <b>instagram.com/reels/…</b>) — saves the original MP4 video, cover thumbnail, or MP3 audio.",
+    placeholder: "https://www.instagram.com/reel/example/..."
+  },
+  story: {
+    badgeIcon: "#i-clock",
+    badgeText: "Anonymous · Original quality · No login",
+    h1Accent: "Instagram Story",
+    h1Rest: " Downloader",
+    cardTitle: "Paste your Instagram Story link below",
+    btnIcon: "#i-download",
+    btnText: "Download Story",
+    hintHtml: "Paste any public story link (<b>instagram.com/stories/username/…</b>) or <a href=\"/highlights\">story highlight link</a> to view and download the media anonymously.",
+    placeholder: "https://www.instagram.com/stories/username/..."
+  },
+  highlights: {
+    badgeIcon: "#i-star",
+    badgeText: "Full Highlight Albums · HD Videos & Photos",
+    h1Accent: "Instagram Highlights",
+    h1Rest: " Downloader",
+    cardTitle: "Paste your Instagram Highlight link below",
+    btnIcon: "#i-download",
+    btnText: "Download Highlights",
+    hintHtml: "Works with any public Instagram Highlight link (<b>instagram.com/stories/highlights/…</b>) — loads all photos and videos in the highlight album.",
+    placeholder: "https://www.instagram.com/stories/highlights/1789..."
+  },
+  audio: {
+    badgeIcon: "#i-music",
+    badgeText: "Reel to MP3 · In-Browser Conversion · Free",
+    h1Accent: "Instagram Audio",
+    h1Rest: " to MP3 Downloader",
+    cardTitle: "Paste your Reel or video link to extract MP3 audio",
+    btnIcon: "#i-music",
+    btnText: "Extract Audio",
+    hintHtml: "Paste any Instagram Reel or video post link — then tap <b>Audio (MP3)</b> on the result to convert and save the soundtrack directly to your device.",
+    placeholder: "https://www.instagram.com/reel/example/..."
+  },
+  dp: {
+    badgeIcon: "#i-user",
+    badgeText: "Full-Size DP Viewer · @username or URL",
+    h1Accent: "Instagram DP",
+    h1Rest: " & Profile Picture Downloader",
+    cardTitle: "Enter an Instagram @username or profile link",
+    btnIcon: "#i-download",
+    btnText: "Download Profile Picture",
+    hintHtml: "Type any bare <b>@username</b> (e.g. <b>@instagram</b>) or paste a full profile URL (<b>instagram.com/username</b>) to view their bio, stats and full-size DP.",
+    placeholder: "@username or https://www.instagram.com/username/"
+  }
+};
+
+function currentFeatureSlug() {
+  const activeTab = document.querySelector(".feature-tabs .feature-tab.active");
+  if (activeTab) {
+    const i18nKey = activeTab.getAttribute("data-i18n") || "";
+    const fromKey = i18nKey.replace(/^tab_/, "");
+    if (FEATURE_META[fromKey]) return fromKey;
+  }
+  const segs = window.location.pathname.replace(/^\/+|\/+$/g, "").split("/").filter(Boolean);
+  for (const seg of segs) {
+    const clean = seg.toLowerCase().replace(/\.html$/, "");
+    if (FEATURE_META[clean]) return clean;
+  }
+  return "photo";
+}
+
+function detectFeatureFromInput(raw) {
+  const s = String(raw || "").trim();
+  if (!s) return null;
+  if (/instagram\.com\/stories\/highlights\//i.test(s)) return "highlights";
+  if (/instagram\.com\/stories\//i.test(s)) return "story";
+  if (/instagram\.com\/(?:[A-Za-z0-9._]{1,30}\/)?reels?\//i.test(s)) {
+    return currentFeatureSlug() === "audio" ? "audio" : "reels";
+  }
+  if (/instagram\.com\/(?:[A-Za-z0-9._]{1,30}\/)?tv\//i.test(s)) {
+    return currentFeatureSlug() === "audio" ? "audio" : "video";
+  }
+  if (/instagram\.com\/(?:[A-Za-z0-9._]{1,30}\/)?p\//i.test(s)) {
+    const cur = currentFeatureSlug();
+    if (cur === "video" || cur === "audio") return cur;
+    return "photo";
+  }
+  const prof = s.match(/instagram\.com\/([A-Za-z0-9._]{1,30})\/?(?:\?.*)?$/i);
+  if (prof && !/^(reel|p|reels|tv|stories|highlights)$/i.test(prof[1])) return "dp";
+  if (/^@?[A-Za-z0-9._]{1,30}$/.test(s) && !/^https?$/i.test(s)) return "dp";
+  return null;
+}
+
+function detectFeatureFromResolvedMedia(input, data) {
+  const s = String(input || "").trim();
+  const isReelUrl = /instagram\.com\/(?:[A-Za-z0-9._]{1,30}\/)?reels?\//i.test(s);
+  const isTvUrl = /instagram\.com\/(?:[A-Za-z0-9._]{1,30}\/)?tv\//i.test(s);
+  const items = (data && Array.isArray(data.items)) ? data.items : [];
+  const hasVideo = items.some((it) => it.kind === "video");
+  const cur = currentFeatureSlug();
+
+  if (cur === "audio" && hasVideo) return "audio";
+  if (!hasVideo) return "photo";
+  if (isReelUrl) return "reels";
+  if (isTvUrl) return "video";
+  // For /p/ links that contain video: shift from Photo/Story/Highlights/DP to Reels (single clip) or Video (carousel)
+  const nonCoverCount = items.filter((it) => !it.isCover).length;
+  if (cur === "video") return "video";
+  if (cur === "reels") return "reels";
+  return nonCoverCount > 1 ? "video" : "reels";
+}
+
+function autoShiftFeatureTab(targetSlug, updateHistoryUrl = true) {
+  if (!targetSlug || !FEATURE_META[targetSlug]) return;
+  const tabs = document.querySelectorAll(".feature-tabs .feature-tab");
+  if (!tabs.length) return;
+
+  let changed = false;
+  for (const tab of tabs) {
+    const key = (tab.getAttribute("data-i18n") || "").replace(/^tab_/, "");
+    const isMatch = key === targetSlug;
+    if (isMatch && !tab.classList.contains("active")) changed = true;
+    tab.classList.toggle("active", isMatch);
+    if (isMatch) {
+      tab.setAttribute("aria-current", "page");
+    } else {
+      tab.removeAttribute("aria-current");
+    }
+  }
+
+  const pathname = window.location.pathname.replace(/^\/+|\/+$/g, "");
+  const segs = pathname ? pathname.split("/").filter(Boolean) : [];
+  const isDedicatedFeatureRoute = segs.some((seg) => FEATURE_META[seg.toLowerCase().replace(/\.html$/, "")]);
+
+  if (changed && isDedicatedFeatureRoute) {
+    const meta = FEATURE_META[targetSlug];
+    const badgeEl = document.querySelector(".hero-left .hero-badge");
+    if (badgeEl && !badgeEl.hasAttribute("data-i18n")) {
+      badgeEl.innerHTML = '<svg class="ic"><use href="' + meta.badgeIcon + '"/></svg> ' + t(meta.badgeText);
+    }
+    const h1El = document.querySelector(".hero-left h1");
+    if (h1El) {
+      h1El.innerHTML = '<span class="accent">' + t(meta.h1Accent) + '</span>' + t(meta.h1Rest);
+    }
+    const titleEl = document.querySelector(".download-card .card-title");
+    if (titleEl && !titleEl.hasAttribute("data-i18n")) {
+      titleEl.textContent = t(meta.cardTitle);
+    }
+    if (downloadBtn && !downloadBtn.hasAttribute("data-i18n")) {
+      downloadBtn.innerHTML = '<svg class="ic" style="width:18px;height:18px;"><use href="' + meta.btnIcon + '"/></svg> ' + t(meta.btnText);
+    }
+    const hintEl = document.querySelector(".download-card p.hint");
+    if (hintEl && !hintEl.hasAttribute("data-i18n")) {
+      hintEl.innerHTML = meta.hintHtml;
+    }
+    const phCopies = document.querySelectorAll(".ph-marquee .ph-copy");
+    for (const ph of phCopies) {
+      ph.textContent = meta.placeholder;
+    }
+  }
+
+  if (updateHistoryUrl && changed) {
+    const lang = currentLanguage();
+    const newPath = isDedicatedFeatureRoute ? ("/" + lang + "/" + targetSlug) : window.location.pathname;
+    if (window.location.pathname !== newPath) {
+      try {
+        history.replaceState({ lang, feature: targetSlug }, "", newPath + (window.location.search || "") + (window.location.hash || ""));
+      } catch (e) {}
+    }
+    updateNavigationLinks(lang);
+  }
+}
+
 const inputWrap = document.querySelector(".input-wrap");
 const phScroll = document.querySelector(".ph-scroll");
 const phMarquee = document.querySelector(".ph-marquee");
 if (inputWrap && urlInput) {
-  const syncPh = () => inputWrap.classList.toggle("has-val", urlInput.value.length > 0);
+  const syncPh = () => {
+    inputWrap.classList.toggle("has-val", urlInput.value.length > 0);
+    const detected = detectFeatureFromInput(urlInput.value);
+    if (detected) autoShiftFeatureTab(detected, true);
+  };
   urlInput.addEventListener("input", syncPh);
+  urlInput.addEventListener("paste", () => setTimeout(syncPh, 0));
   syncPh();
 }
 if (phScroll && phMarquee) {
@@ -802,6 +1006,8 @@ if (pasteBtn) {
       urlInput.value = text.trim();
       if (inputWrap) inputWrap.classList.add("has-val");
       errorEl.classList.add("hidden");
+      const detected = detectFeatureFromInput(urlInput.value);
+      if (detected) autoShiftFeatureTab(detected, true);
       if (parseInput(urlInput.value).kind !== "unknown") downloadBtn.click();
     } catch (e) {
       showError(t("Couldn't read the clipboard — press Ctrl+V inside the box instead."));
@@ -1497,6 +1703,9 @@ downloadBtn.addEventListener("click", async () => {
     return;
   }
 
+  const detectedBefore = detectFeatureFromInput(input);
+  if (detectedBefore) autoShiftFeatureTab(detectedBefore, true);
+
   const busyText = parsed.kind === "post" ? t("Resolving the post…")
     : parsed.kind === "highlight" ? t("Looking up the highlight…")
     : parsed.kind === "story" ? t("Looking up the story…")
@@ -1505,14 +1714,18 @@ downloadBtn.addEventListener("click", async () => {
   try {
     if (parsed.kind === "post") {
       const data = await fetchMedia(input);
+      const resolvedFeature = detectFeatureFromResolvedMedia(input, data);
+      if (resolvedFeature) autoShiftFeatureTab(resolvedFeature, true);
+      const isReelMedia = resolvedFeature === "reels" || resolvedFeature === "audio";
       await renderItems(data, {
-        openUrl: "https://www.instagram.com/reel/" + data.code + "/",
+        openUrl: "https://www.instagram.com/" + (isReelMedia ? "reel/" : "p/") + data.code + "/",
         label: data.items.length > 1 ? data.items.length + " " + t("media items") : t("1 media item"),
         filePrefix: "instagram_" + data.code,
         historyKind: "post",
         historyLabel: data.code,
       }, input);
     } else if (parsed.kind === "story" || parsed.kind === "highlight") {
+      autoShiftFeatureTab(parsed.kind === "highlight" ? "highlights" : "story", true);
       const data = await fetchStoryHighlight(parsed.url);
       const id = parsed.kind === "highlight" ? ((parsed.url.match(/highlights\/(\d+)/) || [])[1] || "highlight") : "story";
       const label = (data.meta && data.meta.title)
@@ -1527,6 +1740,7 @@ downloadBtn.addEventListener("click", async () => {
         historyLabel: parsed.kind === "highlight" ? "highlight " + id : "story",
       }, input);
     } else {
+      autoShiftFeatureTab("dp", true);
       await renderDp(parsed.username, input);
     }
     scrollToResults();
